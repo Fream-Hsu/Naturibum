@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#F4EEE1">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -19,6 +19,11 @@
     --terracotta:#D98B5F; --dusk-bg:#3D3426; --dusk-text:#F4EEE1; --paper:#FFFDF8;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  /* 整體操作：不縮放、不橫向拉動、不下拉重新整理、不選取／長按跳選單（輸入框除外） */
+  html,body{overscroll-behavior:none; touch-action:pan-x pan-y; -webkit-text-size-adjust:100%; text-size-adjust:100%}
+  body{-webkit-user-select:none; user-select:none; -webkit-touch-callout:none}
+  input,textarea{-webkit-user-select:text; user-select:text}
+  img,svg{-webkit-user-drag:none}
   body{
     margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif;
     background:#E9E2D0; color:var(--ink); display:flex; justify-content:center; min-height:100vh; min-height:100dvh;
@@ -117,11 +122,18 @@
   /* —— 對齊 Figma（frames 5 / 8 / 9 / 10）—— */
   #backBtn + .view .eyebrow{padding-left:36px}
   .plant-svg{filter:drop-shadow(1px 2px 1.5px rgba(61,46,26,.22))}
-  .more-row{display:flex; align-items:center; justify-content:center; gap:14px; margin-top:16px; align-self:center}
+  .more-row{display:flex; align-items:center; justify-content:center; margin-top:16px; align-self:center}
   .mini-btn{width:42px; height:42px; border-radius:50%; background:var(--cream); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; cursor:pointer}
   .mini-btn svg{pointer-events:none}
-  .more-row .side{display:none}
-  .more-row.open .side{display:flex}
+  /* ··· 展開：兩顆按鈕與拍照鈕同大（96px），位置在拍照鈕中心點下方，與拍照鈕左右緣各隔 --side-gap */
+  .cam-stage{position:relative; width:96px; margin:auto; --side-gap:20px}
+  .cam-stage .cam-circle{margin:0}
+  .cam-stage .side{display:none; position:absolute; top:50%; width:96px; height:96px; border:none;
+    box-shadow:6px 8px 16px rgba(61,52,38,.2), -4px -4px 10px rgba(255,255,255,.75)}   /* 與 .cam-circle.big 相同 */
+  .cam-stage .side.l{right:calc(100% + var(--side-gap))}
+  .cam-stage .side.r{left:calc(100% + var(--side-gap))}
+  .cam-stage.open .side{display:flex}
+  .cam-stage .side svg{width:40px; height:40px}
   .plant-block{display:inline-flex; align-items:flex-end; flex-shrink:0; cursor:pointer; padding:2px}
   .plant-block svg{pointer-events:none; display:block; overflow:visible}
   .invite-card{
@@ -137,10 +149,23 @@
   }
   .week-head{display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-bottom:8px}
   .week-card{
-    background:var(--cream); border-radius:14px; padding:14px 12px 10px; min-height:64px;
-    display:flex; gap:10px; align-items:flex-end; overflow-x:auto;
+    background:var(--cream); border-radius:14px; padding:14px 10px 10px; min-height:64px;
+    display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:2px; align-items:end;
     box-shadow:0 4px 10px rgba(61,52,38,.14);
   }
+  .week-cell{min-width:0; display:flex; justify-content:center; align-items:flex-end}
+  .week-cell .plant-block{width:100%; padding:0}
+  .week-cell .plant-svg{width:100%; height:auto}   /* 大小由格寬決定；viewBox 固定，有花無花葉子一樣大 */
+  /* 個人頁 */
+  .prof-sec{margin:0 0 22px}
+  .prof-sec h2{font-size:12px; font-weight:500; color:var(--muted); margin:0 0 10px; letter-spacing:.06em}
+  .prof-row{display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; color:var(--ink)}
+  .prof-link{font-size:12px; color:var(--ink-soft); text-decoration:underline; text-underline-offset:3px; cursor:pointer; background:none; border:none; padding:6px 0; font-family:inherit}
+  .prof-link.danger{color:#B5654A}
+  .prof-hint{font-size:11px; color:var(--muted-light); min-height:1.4em; transition:opacity .4s}
+  .prof-foot{margin-top:auto; padding-top:18px; border-top:1px solid var(--border); display:flex; gap:14px; flex-wrap:wrap; justify-content:center}
+  .prof-foot a{font-size:11px; color:var(--muted); text-decoration:none}
+  .invite-term{margin:0 0 1px; font-size:10.5px; letter-spacing:.08em; color:var(--muted-light)}
   .hero-photo{aspect-ratio:1; border-radius:14px; background:var(--cream-dusk) center/cover; margin-bottom:14px}
   #backBtn + .view .hero-photo{margin-top:36px}
   .story-photo{overflow:hidden}
@@ -151,6 +176,13 @@
 
   #overlay{position:absolute; inset:0; z-index:30; display:none; flex-direction:column; padding:14px 12px; background:rgba(20,16,10,.62); animation:fadeIn .25s ease}
   #overlay .dusk{margin:0; border-radius:18px; overflow:hidden}
+  .recap-arrow{position:absolute; top:50%; transform:translateY(-50%); z-index:3; width:34px; height:34px; border-radius:50%;
+    background:rgba(0,0,0,.38); color:#F4EEE1; display:flex; align-items:center; justify-content:center; font-size:22px; line-height:1; cursor:pointer}
+  .recap-arrow.l{left:8px} .recap-arrow.r{right:8px}
+  .recap-arrow.off{visibility:hidden}
+  /* 週回顧：浮動卡片，高度依內容，貼底 */
+  #overlay.recap-mode{justify-content:flex-end; padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+  #overlay.recap-mode .dusk{flex:0 1 auto; max-height:100%; overflow-y:auto; padding-top:1.5rem}
 
   /* nav bar (prototype helper) */
   #devnav{
@@ -232,6 +264,10 @@ const $ = sel => document.querySelector(sel);
 const screenEl = $('#screen');
 const devnavEl = $('#devnav');
 
+// 個人頁最底下的文字連結：[顯示名稱, 網址]。目前先連到公開的 APP 隱私權範本；自己的文件做好後，改成 legal/ 底下的檔案網址
+const LEGAL_LINKS = [
+  ['隱私聲明', 'https://www.ifunnote.com/doc/privacypolicy/zhhant'],
+];
 const WEEKEND_FEATURE_READY = false;   // 週末活動功能做好後改成 true：onboard3 會顯示開關，預設開啟
 
 let state = {
@@ -341,6 +377,9 @@ const SOLAR_TERMS = [
   [12,21,'s_dz','今天是一年中夜晚最長的日子，留意傍晚天色變暗的時間。',null],
 ];
 
+const SOLAR_NAMES = {s_xh:'小寒', s_dh:'大寒', s_lc:'立春', s_ys:'雨水', s_jz:'驚蟄', s_cf:'春分', s_qm:'清明', s_gy:'穀雨',
+  s_lx:'立夏', s_xm:'小滿', s_mz:'芒種', s_xz:'夏至', s_xs:'小暑', s_ds:'大暑', s_lq:'立秋', s_cs:'處暑',
+  s_bl:'白露', s_qf:'秋分', s_hl:'寒露', s_sj:'霜降', s_ld:'立冬', s_xx:'小雪', s_dx:'大雪', s_dz:'冬至'};
 const devOverride = {weather:null, date:null};   // 開發測試：手動指定天氣 / 日期
 function invDate(){
   if(devOverride.date){ const [y,m,d] = devOverride.date.split('-').map(Number); return {y, m, d}; }
@@ -375,7 +414,7 @@ function todayInvitation(){
   const st = currentSolarTerm(m, d);
   const termYear = (st[0] > m || (st[0]===m && st[1] > d)) ? y-1 : y;
   const daysIn = Math.floor((Date.UTC(y, m-1, d) - Date.UTC(termYear, st[0]-1, st[1]))/86400000);
-  if(daysIn < SOLAR_SHOW_DAYS && (!st[4] || !w || st[4].includes(w))) sub = {id:st[2], t:st[3]};
+  if(daysIn < SOLAR_SHOW_DAYS && (!st[4] || !w || st[4].includes(w))) sub = {id:st[2], t:st[3], term:SOLAR_NAMES[st[2]]};
   // 2. 區域專屬
   if(!sub && state.region){
     const cand = REGION_LINES.filter(r => r.regions.includes(state.region)
@@ -386,7 +425,7 @@ function todayInvitation(){
   if(!sub && w && WEATHER_LINES[w]){
     const [id,t] = pickFrom(WEATHER_LINES[w]); sub = {id, t};
   }
-  return {main: daily[1], sub: sub ? sub.t : null, ids:[daily[0], sub ? sub.id : null]};
+  return {main: daily[1], sub: sub ? sub.t : null, term: sub ? (sub.term||null) : null, ids:[daily[0], sub ? sub.id : null]};
 }
 
 // ---- 花圃 SVG 插畫：酢漿草三葉（俯視）。一則紀錄 = 一株三葉；辨識過帶葉脈；寫了文字才開花 ----
@@ -400,10 +439,10 @@ const CHEV = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke
 const LEAF_L = 'M0,0 C-17,-9 -24,-24 -13,-35 Q-4,-39 0,-32 Q4,-16 0,0Z';
 const LEAF_R = 'M0,0 Q4,-16 0,-32 Q4,-39 13,-35 C24,-24 17,-9 0,0Z';
 function cloverG(identified, ghost=false){
-  const vein = identified && !ghost ? '<path d="M0,-4 L0,-29" stroke="#6E9153" stroke-width="1.3" fill="none" stroke-linecap="round"/>' : '';
+  // 辨識過：不畫葉脈，暗面那半片改用較深的葉脈色 #6E9153（一般紀錄暗面為 #819D67）
   const line = 'fill="none" stroke="#6E9153" stroke-width="1.2"';
-  const l = ghost ? line : 'fill="#8FAE72"', r = ghost ? line : 'fill="#819D67"';
-  return [-60,60,180].map(a=>`<g transform="rotate(${a})"><path d="${LEAF_L}" ${l}/><path d="${LEAF_R}" ${r}/>${vein}</g>`).join('');
+  const l = ghost ? line : 'fill="#8FAE72"', r = ghost ? line : `fill="${identified ? '#6E9153' : '#819D67'}"`;
+  return [-60,60,180].map(a=>`<g transform="rotate(${a})"><path d="${LEAF_L}" ${l}/><path d="${LEAF_R}" ${r}/></g>`).join('');
 }
 // 花頭來自 Figma 的 Oxalis_flower.svg（五瓣＋花心；原檔的莖與灰色陰影層不用）。
 // flowerG(r) 的 r 沿用舊定義：花瓣外緣半徑 ≈ 1.12r，所以呼叫端不必改
@@ -419,14 +458,15 @@ function plantIcon(entry, size=30, variant='stem'){
   const id = entry.kind==='id', note = !!(entry.text && entry.text.trim());
   const clover = `<g transform="translate(30,42) scale(.7)">${cloverG(id)}</g>`;
   if(variant==='mini'){
-    // 以 px 為座標；size = 葉組直徑（原本約 51px，維持不變）。花直徑 = 葉組直徑 × MINI_FLOWER_RATIO
+    // 以 px 為座標；size = 葉組直徑。花直徑 = 葉組直徑 × MINI_FLOWER_RATIO。
+    // viewBox 固定為「葉＋花」的範圍，有花無花都一樣，縮放時葉子大小才會一致；實際顯示大小由 CSS（格寬）決定
     const MINI_FLOWER_RATIO = 0.8;
     const R = size/2, s = R/39, fr = (MINI_FLOWER_RATIO*size/2)/1.12;   // 花瓣外緣約 1.12r
-    const c = `<g transform="translate(${R},${R}) scale(${s})">${cloverG(id)}</g>`;
-    if(!note) return `<svg class="plant-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${c}</svg>`;
-    // 葉在左上、花沿對角線在右下，兩者重疊；花畫在後面 = 疊在最上層
     const fc = R + size*0.47, W = fc + MINI_FLOWER_RATIO*size/2;
-    return `<svg class="plant-svg" width="${W}" height="${W}" viewBox="0 0 ${W} ${W}">${c}<g transform="translate(${fc},${fc})">${flowerG(fr)}</g></svg>`;
+    const c = `<g transform="translate(${R},${R}) scale(${s})">${cloverG(id)}</g>`;
+    // 葉在左上、花沿對角線在右下，兩者重疊；花畫在後面 = 疊在最上層
+    const fl = note ? `<g transform="translate(${fc},${fc})">${flowerG(fr)}</g>` : '';
+    return `<svg class="plant-svg" viewBox="0 0 ${W} ${W}">${c}${fl}</svg>`;
   }
   const st = d => `<path d="${d}" stroke="#6E9153" stroke-width="1.5" fill="none" stroke-linecap="round"/>`;
   const stems = st('M30,75 Q33,58 30,42') + (note ? st('M30,75 C38,60 44,40 45,17') : '');
@@ -482,9 +522,9 @@ function dayKey(ts){
 }
 function currentEntries(){
   const source = (currentUser && weekEntries.length) ? weekEntries : demoEntries;
-  return source.map(e => 'note' in e
-    ? { kind: e.species ? 'id':'plain', species: e.species, text: e.note||'', photos: (e.entry_photos||[]).length||1, urls: e.urls||[], day: dayKey(e.created_at) }
-    : { ...e, day: 'demo-' + e.id }
+  return source.map((e,idx) => 'note' in e
+    ? { kind: e.species ? 'id':'plain', species: e.species, text: e.note||'', photos: (e.entry_photos||[]).length||1, urls: e.urls||[], day: dayKey(e.created_at), wd: (new Date(e.created_at).getDay()+6)%7 }
+    : { ...e, day: 'demo-' + e.id, wd: idx % 7 }
   );
 }
 
@@ -494,13 +534,15 @@ function miniPlantsHTML(){
   const days = [];
   currentEntries().forEach((e,idx)=>{
     let d = days.find(x=>x.day===e.day);
-    if(!d){ d = {day:e.day, kind:'plain', text:'', first:idx}; days.push(d); }
+    if(!d){ d = {day:e.day, wd:e.wd, kind:'plain', text:'', first:idx}; days.push(d); }
     if(e.kind==='id') d.kind = 'id';
     if(e.text && e.text.trim()) d.text = e.text;
   });
-  return days.map(d=>
-    `<span class="plant-block" data-recap-open="${d.first}">${plantIcon(d, 51, 'mini')}</span>`
-  ).join('');
+  // 固定 7 格（週一到週日），有紀錄的那天放在對應位置；沒有紀錄的格子留白，不加任何標記
+  return Array.from({length:7}, (_,i)=>{
+    const d = days.find(x=>x.wd===i);
+    return `<div class="week-cell">${d ? `<span class="plant-block" data-recap-open="${d.first}">${plantIcon(d, 51, 'mini')}</span>` : ''}</div>`;
+  }).join('');
 }
 
 let currentView = 'onboard1';
@@ -604,6 +646,71 @@ const views = {
       <button class="btn" id="onb3Next">繼續</button>
     </div>`,
 
+    profile: () => {
+    const email = currentUser && currentUser.email;
+    return `
+    <div class="view">
+      <p class="eyebrow" style="margin-bottom:6px">個人</p>
+      <p class="prof-hint" id="profHint"></p>
+
+      <div class="prof-sec">
+        <h2>帳號</h2>
+        ${currentUser ? `
+          <div class="prof-row"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis">${email || ''}</span>
+            <button class="prof-link" id="signOutBtn">登出</button></div>`
+        : `<p class="small" style="margin:0 0 10px">還沒建立帳號，紀錄目前只留在這支手機。</p>
+           <button class="btn ghost" data-go="onboard4">建立帳號／登入</button>`}
+      </div>
+
+      <div class="prof-sec">
+        <h2>我的節奏</h2>
+        <p class="small" style="margin-bottom:8px">通常幾點準備出門</p>
+        <div class="chip-row" data-group="leave" style="margin-bottom:14px">
+          ${['6-7','7-8','8-9','不固定'].map(t=>`<span class="chip ${state.routine.leave===t?'active':''}" data-val="${t}">${t}</span>`).join('')}
+        </div>
+        <p class="small" style="margin-bottom:8px">通常幾點結束一天的工作</p>
+        <div class="chip-row" data-group="off" style="margin-bottom:14px">
+          ${['17-18','18-19','19-20','不固定'].map(t=>`<span class="chip ${state.routine.off===t?'active':''}" data-val="${t}">${t}</span>`).join('')}
+        </div>
+        <p class="small" style="margin-bottom:8px">你正處在人生的哪個階段？</p>
+        <div class="chip-row" data-group="age" style="margin-bottom:0">
+          ${[['輕','18-29'],['壯','30-49'],['中','50+']].map(([label,range])=>
+            `<span class="chip-age ${state.routine.age===label?'active':''}" data-val="${label}">${label}<small>${range}</small></span>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="prof-sec">
+        <h2>邀請設定</h2>
+        <p class="small" style="margin-bottom:8px">你大概在哪一帶？（選填，再點一次可清除）</p>
+        <div class="chip-row" data-group="region" style="margin-bottom:6px">
+          ${REGIONS.map(([k,v])=>`<span class="chip ${state.region===k?'active':''}" data-val="${k}">${v}</span>`).join('')}
+        </div>
+        <p class="small" style="margin:0 0 18px; color:var(--muted-light); font-size:11px">只用來挑選合適你位置氣候的邀請語。</p>
+        <div class="toggle-row" style="margin-bottom:0">
+          <div><div class="label">出門前的提醒</div><div class="sub">只在你出門前的時段，輕輕遞一句話；週末不打擾</div></div>
+          <div class="switch ${state.perms.push?'on':'off'}" data-toggle="push"><div class="knob"></div></div>
+        </div>
+        ${WEEKEND_FEATURE_READY ? `<div class="toggle-row" style="margin:18px 0 0">
+          <div><div class="label">週末活動邀請</div><div class="sub">收到深一點的自然活動邀請</div></div>
+          <div class="switch ${state.perms.weekend?'on':'off'}" data-toggle="weekend"><div class="knob"></div></div>
+        </div>` : ''}
+      </div>
+
+      ${currentUser ? `
+      <div class="prof-sec" style="display:flex; flex-direction:column; align-items:flex-start; margin-bottom:12px">
+        <h2>帳號管理</h2>
+        <button class="prof-link" id="resetPwBtn">寄送重設密碼信</button>
+        <button class="prof-link danger" id="deleteAcctBtn">刪除帳號</button>
+      </div>` : ''}
+
+      <div class="spacer"></div>
+      <div class="prof-foot">
+        ${LEGAL_LINKS.map(([name,url])=>`<a href="${url}" target="_blank" rel="noopener">${name}</a>`).join('')}
+      </div>
+    </div>`;
+  },
+
     onboard4: () => `
     <div class="view">
       <p class="eyebrow">4 / 4</p>
@@ -627,15 +734,17 @@ const views = {
         <p class="eyebrow" style="margin:0">${isEve?'今天的邀請 · 傍晚':'今天的邀請'}</p>
         <h1>${isEve?'下班了，讓自己慢下來，找回自己。':inv.main}</h1>
         ${isEve ? '<p class="small" style="margin:0">想讓自然的聲音，陪你走一段路。</p>'
-                : `<p class="small" style="margin:0; min-height:1.7em">${inv.sub || ''}</p>`}
+                : `<div>${inv.term ? `<p class="invite-term">${inv.term}</p>` : ''}<p class="small" style="margin:0; min-height:1.7em">${inv.sub || ''}</p></div>`}
       </div>
       <div class="spacer"></div>
-      <div class="cam-circle big" ${isEve?'data-go="eveningDuration"':'data-camera-trigger="1"'}>${isEve?'🎧':CAM_SVG}</div>
+      <div class="cam-stage" id="camStage">
+        <div class="cam-circle big" ${isEve?'data-go="eveningDuration"':'data-camera-trigger="1"'}>${isEve?'🎧':CAM_SVG}</div>
+        <div class="mini-btn side l" ${isEve?'data-camera-trigger="1" aria-label="拍照"':'data-upload-trigger="1" aria-label="上傳圖片"'}>${isEve?CAM_SMALL_SVG:UPLOAD_SVG}</div>
+        <div class="mini-btn side r" data-profile="1" aria-label="個人">${USER_SVG}</div>
+      </div>
       ${isEve?'<p class="small" style="text-align:center;margin-top:10px">點一下，讓音景陪你走一段</p>':''}
       <div class="more-row" id="moreRow">
-        <div class="mini-btn side" ${isEve?'data-camera-trigger="1" aria-label="拍照"':'data-upload-trigger="1" aria-label="上傳圖片"'}>${isEve?CAM_SMALL_SVG:UPLOAD_SVG}</div>
         <div class="mini-btn" id="moreToggle" role="button" aria-label="更多">${DOTS_SVG}</div>
-        <div class="mini-btn side" data-profile="1" aria-label="個人">${USER_SVG}</div>
       </div>
       <div class="spacer"></div>
       <div class="week-head"><span>這週的觀察</span><span data-go="gardenNear" style="cursor:pointer">更多...</span></div>
@@ -686,6 +795,8 @@ const views = {
         ${e.photos>1 ? `<span class="badge" data-photo-next="${e.photos}">${p+1}/${e.photos} 張</span>`:''}
         <div class="story-nav" style="left:0" data-recap-nav="-1"></div>
         <div class="story-nav" style="right:0" data-recap-nav="1"></div>
+        <div class="recap-arrow l ${(i<=0 && p<=0)?'off':''}" data-recap-nav="-1" role="button" aria-label="上一則">‹</div>
+        <div class="recap-arrow r ${(i>=entries.length-1 && p>=(e.photos||1)-1)?'off':''}" data-recap-nav="1" role="button" aria-label="下一則">›</div>
       </div>
       ${e.kind==='id' ? `<p class="id-tag">🌿 AI 辨識：${e.species}</p>`:''}
       <p class="copy">${e.text || '⋯'}</p>
@@ -765,16 +876,9 @@ function bind(view){
     el.onclick = ()=> document.getElementById('uploadInput').click();
   });
   const moreToggle = screenEl.querySelector('#moreToggle');
-  if(moreToggle){ moreToggle.onclick = ()=> screenEl.querySelector('#moreRow').classList.toggle('open'); }
+  if(moreToggle){ moreToggle.onclick = ()=> screenEl.querySelector('#camStage').classList.toggle('open'); }
   screenEl.querySelectorAll('[data-profile]').forEach(el=>{
-    el.onclick = ()=>{
-      overlayEl.innerHTML = `<div style="background:var(--paper); border-radius:18px; padding:22px; color:var(--ink)">
-        <div style="display:flex; justify-content:space-between; margin-bottom:10px"><b>個人</b><span id="profClose" style="cursor:pointer; font-size:20px; line-height:1">×</span></div>
-        <p class="small" style="margin:0">這一頁還在規劃中。</p></div>`;
-      overlayEl.style.display = 'flex';
-      overlayEl.onclick = e=>{ if(e.target===overlayEl) closeRecap(); };
-      overlayEl.querySelector('#profClose').onclick = closeRecap;
-    };
+    el.onclick = ()=> goTo('profile');
   });
   screenEl.querySelectorAll('[data-camera-trigger]').forEach(el=>{
     el.onclick = ()=> document.getElementById('cameraInput').click();
@@ -784,7 +888,11 @@ function bind(view){
       const key = el.dataset.toggle;
       state.perms[key] = !state.perms[key];
       state.dirty = true;
+      // 通知權限必須在點擊當下要求（iOS 要求使用者手勢）
+      const ask = (view==='profile' && key==='push' && state.perms.push && 'Notification' in window && Notification.permission==='default')
+        ? Notification.requestPermission().catch(()=>{}) : null;
       render(view);
+      if(view==='profile') profileAutoSave(ask);
     };
   });
   screenEl.querySelectorAll('[data-group]').forEach(group=>{
@@ -799,9 +907,24 @@ function bind(view){
         if(g!=='duration') state.dirty = true;
         if(g==='duration') state.eveningDuration = val;
         render(view);
+        if(view==='profile') profileAutoSave();
       };
     });
   });
+  if(view==='profile'){
+    const so = screenEl.querySelector('#signOutBtn');
+    if(so) so.onclick = async ()=>{ await sb.auth.signOut(); };
+    const rp = screenEl.querySelector('#resetPwBtn');
+    if(rp) rp.onclick = async ()=>{
+      if(!currentUser || !currentUser.email) return;
+      rp.disabled = true;
+      const { error } = await sb.auth.resetPasswordForEmail(currentUser.email, { redirectTo: location.origin + location.pathname });
+      rp.disabled = false;
+      alert(error ? '寄送失敗：' + error.message : '重設密碼信已寄到 ' + currentUser.email + '，請從信裡的連結回來設定新密碼。');
+    };
+    const del = screenEl.querySelector('#deleteAcctBtn');
+    if(del) del.onclick = openDeleteAccount;
+  }
   if(view==='onboard3'){
     screenEl.querySelector('#onb3Next').onclick = async ()=>{
       // 通知權限必須在點擊當下要求（iOS 要求使用者手勢）
@@ -980,6 +1103,59 @@ async function saveSettingsFlow(){
   console.log(log.join('\n'));
   return log;
 }
+// ---- 個人頁：改了就生效 ----
+let profSaveTimer = null;
+function profileAutoSave(askPromise){
+  const hint = ()=> screenEl.querySelector('#profHint');
+  if(!currentUser){ if(hint()) hint().textContent = '建立帳號後，這些設定才會保存'; return; }
+  clearTimeout(profSaveTimer);
+  profSaveTimer = setTimeout(async ()=>{
+    if(askPromise) await askPromise;
+    const r = await saveProfile();
+    if(r.ok && state.perms.push){ try{ await enablePush(); }catch(e){ console.warn('推播訂閱失敗', e); } }
+    const h = hint();
+    if(h){ h.style.opacity = 1; h.textContent = r.ok ? '已更新' : '沒有存成功，請稍後再試';
+      setTimeout(()=>{ const h2 = hint(); if(h2) h2.style.opacity = 0; }, 1800); }
+  }, 350);
+}
+function openDeleteAccount(){
+  const email = currentUser && currentUser.email || '';
+  overlayEl.innerHTML = `<div style="background:var(--paper); border-radius:18px; padding:20px; color:var(--ink); font-size:13px; line-height:1.8">
+    <div style="display:flex; justify-content:space-between; margin-bottom:8px"><b>刪除帳號</b><span id="delClose" style="cursor:pointer; font-size:20px; line-height:1">×</span></div>
+    <p class="small" style="margin:0 0 10px">刪除後，你的所有紀錄、照片與設定都會一併移除，無法復原。</p>
+    <p class="small" style="margin:0 0 6px">請輸入帳號的電子郵件來確認：</p>
+    <input id="delEmail" type="email" placeholder="${email}" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:10px; font-size:13px; margin-bottom:10px; font-family:inherit">
+    <button class="btn block" id="delGo" style="background:#B5654A">確認刪除</button>
+    <button class="btn ghost" id="delCancel">先不要</button>
+  </div>`;
+  overlayEl.classList.remove('recap-mode');
+  overlayEl.style.display = 'flex';
+  overlayEl.onclick = e=>{ if(e.target===overlayEl) closeRecap(); };
+  const q = id => overlayEl.querySelector(id);
+  q('#delClose').onclick = closeRecap; q('#delCancel').onclick = closeRecap;
+  q('#delGo').onclick = async ()=>{
+    if(q('#delEmail').value.trim().toLowerCase() !== email.toLowerCase()){ alert('電子郵件不一致'); return; }
+    q('#delGo').disabled = true; q('#delGo').textContent = '處理中...';
+    const { error } = await sb.functions.invoke('delete-account');   // ※ Edge Function 尚未建立，建好之前會失敗
+    if(error){ alert('目前還無法刪除帳號：' + error.message); q('#delGo').disabled = false; q('#delGo').textContent = '確認刪除'; return; }
+    closeRecap(); await sb.auth.signOut();
+  };
+}
+function openNewPassword(){
+  overlayEl.innerHTML = `<div style="background:var(--paper); border-radius:18px; padding:20px; color:var(--ink); font-size:13px">
+    <b>設定新密碼</b>
+    <input id="npw" type="password" autocomplete="new-password" placeholder="新密碼（至少 6 個字元）" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:10px; font-size:13px; margin:12px 0 10px; font-family:inherit">
+    <button class="btn" id="npwGo">更新密碼</button></div>`;
+  overlayEl.classList.remove('recap-mode');
+  overlayEl.style.display = 'flex'; overlayEl.onclick = null;
+  overlayEl.querySelector('#npwGo').onclick = async ()=>{
+    const pw = overlayEl.querySelector('#npw').value;
+    if(pw.length < 6){ alert('密碼至少 6 個字元'); return; }
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if(error){ alert('更新失敗：' + error.message); return; }
+    closeRecap(); alert('密碼已更新');
+  };
+}
 async function finishOnboarding(){
   const log = await saveSettingsFlow();
   if(DEV) alert(log.join('\n'));
@@ -1031,9 +1207,26 @@ function openRecap(idx=0){
   window.__recapIdx = idx; window.__photoIdx = 0;
   showRecap();
 }
-function closeRecap(){ overlayEl.style.display='none'; overlayEl.innerHTML=''; }
+function closeRecap(){ overlayEl.style.display='none'; overlayEl.innerHTML=''; overlayEl.classList.remove('recap-mode'); }
+// ‹ › 規則：單張照片 → 直接跳上／下一則；多張照片 → 先逐張切換，到最後一張才跳下一則
+// （往回時，跳到上一則的最後一張）
+function recapStep(dir){
+  const es = currentEntries();
+  let i = window.__recapIdx ?? 0, p = window.__photoIdx ?? 0;
+  const cnt = k => Math.max(es[k].photos||1, 1);
+  if(dir>0){
+    if(p < cnt(i)-1) p++;
+    else if(i < es.length-1){ i++; p = 0; }
+  }else{
+    if(p > 0) p--;
+    else if(i > 0){ i--; p = cnt(i)-1; }
+  }
+  window.__recapIdx = i; window.__photoIdx = p;
+  showRecap();
+}
 function showRecap(){
   overlayEl.innerHTML = views.recap();
+  overlayEl.classList.add('recap-mode');
   overlayEl.style.display = 'flex';
   overlayEl.onclick = e=>{ if(e.target===overlayEl) closeRecap(); };
   const q = sel=>overlayEl.querySelectorAll(sel);
@@ -1042,12 +1235,19 @@ function showRecap(){
   q('[data-recap-nav]').forEach(el=>{
     el.onclick = ev=>{
       ev.stopPropagation();
-      const n = currentEntries().length;
-      window.__recapIdx = Math.max(0, Math.min(n-1, (window.__recapIdx ?? 0) + parseInt(el.dataset.recapNav)));
-      window.__photoIdx = 0;
-      showRecap();
+      recapStep(parseInt(el.dataset.recapNav));
     };
   });
+  // 手勢：左右滑 = 與 ‹ › 相同；往下滑 = 關閉卡片（卡片內容已捲到頂端時才算）
+  const card = overlayEl.querySelector('.dusk');
+  let sx = null, sy = null;
+  card.ontouchstart = ev=>{ sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; };
+  card.ontouchend = ev=>{
+    if(sx===null) return;
+    const dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy; sx = sy = null;
+    if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)){ recapStep(dx<0 ? 1 : -1); }
+    else if(dy > 60 && Math.abs(dy) > Math.abs(dx) && card.scrollTop <= 0){ closeRecap(); }
+  };
   q('[data-photo-next]').forEach(el=>{
     el.onclick = ev=>{
       ev.stopPropagation();
@@ -1056,6 +1256,26 @@ function showRecap(){
     };
   });
 }
+
+// ---- 整體操作：禁止縮放、左緣右滑返回 ----
+['gesturestart','gesturechange','gestureend'].forEach(t=> document.addEventListener(t, e=> e.preventDefault()));   // iOS 雙指縮放
+document.addEventListener('touchmove', e=>{ if(e.touches.length > 1) e.preventDefault(); }, {passive:false});
+
+// 從螢幕最左邊往右滑：有浮層就關浮層，否則回上一頁
+let edgeX = null, edgeY = null;
+document.addEventListener('touchstart', e=>{
+  const t = e.touches[0];
+  if(e.touches.length===1 && t.clientX <= 24){ edgeX = t.clientX; edgeY = t.clientY; } else { edgeX = null; }
+}, {passive:true});
+document.addEventListener('touchend', e=>{
+  if(edgeX===null) return;
+  const t = e.changedTouches[0], dx = t.clientX - edgeX, dy = t.clientY - edgeY;
+  edgeX = null;
+  if(dx > 70 && Math.abs(dy) < 60){
+    if(overlayEl.style.display === 'flex'){ closeRecap(); }
+    else if(navStack.length){ goBack(); }
+  }
+}, {passive:true});
 
 // swipe-up gesture: gardenNear -> gardenFull
 let touchStartY = null;
@@ -1102,7 +1322,13 @@ if('serviceWorker' in navigator && !['localhost','127.0.0.1'].includes(location.
       await loadWeekEntries(); await loadProfile();
       if(currentView.startsWith('onboard')){ goTo('home', {resetStack:true}); }
     }
-    if(event === 'SIGNED_OUT'){ goTo('onboard1', {resetStack:true}); }
+    if(event === 'PASSWORD_RECOVERY'){ openNewPassword(); }
+    if(event === 'SIGNED_OUT'){
+      weekEntries = []; state.profile = null; state.dirty = false; state.region = null;
+      state.routine = {leave:null, off:null, age:null};
+      state.perms = {location:false, weekend:WEEKEND_FEATURE_READY, push:true};
+      goTo('onboard1', {resetStack:true});
+    }
   });
 })();
 </script>
