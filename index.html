@@ -815,7 +815,7 @@ const views = {
         <p class="eyebrow" style="margin:0">${isEve?'今天的邀請 · 傍晚':'今天的邀請'}</p>
         <h1>${isEve?'下班了，讓自己慢下來，找回自己。':inv.main}</h1>
         ${isEve ? '<p class="small" style="margin:0">想讓自然的聲音，陪你走一段路。</p>'
-                : `<div>${inv.term ? `<p class="invite-term">${inv.term}</p>` : ''}<p class="small" style="margin:0; min-height:1.7em">${inv.sub || ''}</p></div>`}
+                : `<div>${inv.term ? `<p class="invite-term">${inv.term}</p>` : ''}${inv.sub ? `<p class="small" style="margin:0">${inv.sub}</p>` : ''}</div>`}
       </div>
       <div class="spacer"></div>
       <div class="cam-stage" id="camStage">
