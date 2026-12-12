@@ -166,6 +166,8 @@
   .prof-foot{margin-top:auto; padding-top:18px; border-top:1px solid var(--border); display:flex; gap:14px; flex-wrap:wrap; justify-content:center}
   .prof-foot a{font-size:11px; color:var(--muted); text-decoration:none}
   .invite-term{margin:0 0 1px; font-size:10.5px; letter-spacing:.08em; color:var(--muted-light)}
+  /* 縣市下拉選單樣式 */
+  .county-select{width:100%; padding:10px; border:1px solid var(--border); border-radius:10px; font-size:13px; font-family:inherit; color:var(--ink); background:#fff}
   .hero-photo{aspect-ratio:1; border-radius:14px; background:var(--cream-dusk) center/cover; margin-bottom:14px}
   #backBtn + .view .hero-photo{margin-top:36px}
   .story-photo{overflow:hidden}
@@ -240,10 +242,14 @@ async function saveEntry({note=null, species=null, confidence=null}){
 
 let weekEntries = [];
 async function loadWeekEntries(){
-  if(!currentUser){ weekEntries = []; return; }
+  // if(!currentUser){ weekEntries = []; return; }
+  if(!currentUser){ weekEntries = []; state.totalEntries = null; return; }
   const { data, error } = await sb.from('entries').select('*, entry_photos(storage_path, sort_order)')
     .eq('user_id', currentUser.id).eq('week_start', getWeekStartISO()).order('created_at');
   weekEntries = error ? [] : (data||[]);
+  // 總筆數：一筆都沒有的人才顯示示範資料
+  const { count } = await sb.from('entries').select('id', {count:'exact', head:true}).eq('user_id', currentUser.id);
+  state.totalEntries = count ?? weekEntries.length;
   const paths = weekEntries.flatMap(e => (e.entry_photos||[]).sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.storage_path));
   if(paths.length){
     const { data: signed } = await sb.storage.from('entry-photos').createSignedUrls(paths, 3600);
@@ -272,14 +278,66 @@ const WEEKEND_FEATURE_READY = false;   // 週末活動功能做好後改成 true
 
 let state = {
   onboardDone: false,
-  timeOfDay: 'morning',
+  //timeOfDay: 'morning',
+  todOverride: null,   // 測試面板手動指定早晨／傍晚（null = 依時鐘自動）
+  weather: null, county: null, totalEntries: null,
   routine: {leave:null, off:null, age:null},
   perms: {location:false, weekend:WEEKEND_FEATURE_READY, push:true},
   region: null, dirty: false, profile: null,
   photos: [],
   eveningDuration: null,
 };
+// ================= 縣市／天氣／時段／試用 小工具 =================
+// 縣市名稱一律用「臺」，和氣象署資料一致（profiles.county 與 weather_cache.county 都是這個寫法）
+const COUNTY_GROUPS = [
+  ['north','北部',['基隆市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣']],
+  ['central','中部',['臺中市','彰化縣','南投縣','雲林縣']],
+  ['south','南部',['嘉義市','嘉義縣','臺南市','高雄市','屏東縣']],
+  ['east','東部',['宜蘭縣','花蓮縣','臺東縣']],
+  ['island','離島',['澎湖縣','金門縣','連江縣']],
+];
+const REGION_OF_COUNTY = Object.fromEntries(COUNTY_GROUPS.flatMap(([r,,cs]) => cs.map(c => [c, r])));
+function countySelectHTML(){
+  return `<select class="county-select" data-county-select aria-label="縣市">
+    <option value="">不選</option>
+    ${COUNTY_GROUPS.map(([,label,cs]) => `<optgroup label="${label}">${cs.map(c => `<option value="${c}" ${state.county===c?'selected':''}>${c}</option>`).join('')}</optgroup>`).join('')}
+  </select>`;
+}
 
+// 該縣市目前的天氣型態，來自 Edge Function 寫進 weather_cache 的結果；超過 3 小時就當作未知
+async function loadWeather(){
+  state.weather = null;
+  if(!currentUser || !state.county) return;
+  try{
+    const { data } = await sb.from('weather_cache').select('weather, fetched_at').eq('county', state.county).maybeSingle();
+    if(data && data.weather && Date.now() - Date.parse(data.fetched_at) < 3*3600*1000) state.weather = data.weather;
+  }catch(_){}
+}
+
+// 每次開啟 App（或從背景回來）更新 profiles.last_opened_at，最多每小時寫一次
+let lastOpenedWrite = 0;
+async function touchLastOpened(){
+  if(!currentUser || Date.now() - lastOpenedWrite < 3600*1000) return;
+  lastOpenedWrite = Date.now();
+  try{ await sb.from('profiles').update({ last_opened_at: new Date().toISOString() }).eq('id', currentUser.id); }catch(_){}
+}
+
+// 早晨／傍晚模式：16:30 起切成傍晚，隔天 03:30 切回早晨；測試面板可手動指定（state.todOverride）
+const EVENING_START_MIN = 16*60 + 30, EVENING_END_MIN = 3*60 + 30;
+function currentTimeOfDay(){
+  if(state.todOverride) return state.todOverride;
+  const n = new Date(), m = n.getHours()*60 + n.getMinutes();
+  return (m >= EVENING_START_MIN || m < EVENING_END_MIN) ? 'evening' : 'morning';
+}
+
+// 按過「先不要，晚點再說」的人，下次開啟直接進首頁（不再回註冊畫面）
+const isGuest = () => { try{ return localStorage.getItem('nb_guest') === '1'; }catch(_){ return false; } };
+
+// 個人頁：提醒已開、但系統通知被拒絕時的說明
+function pushDeniedHint(){
+  return (state.perms.push && 'Notification' in window && Notification.permission === 'denied')
+    ? '<p class="prof-hint" style="margin:8px 0 0; color:#B5654A">手機的系統通知目前是關閉的，請到手機設定裡開啟 Naturibum 的通知，才收得到提醒。</p>' : '';
+}
 const demoEntries = [
   {id:1, kind:'plain', text:'早上多繞了一小段路', photos:1},
   {id:2, kind:'id', species:'鬼針草', text:'週三，下班路上，蹲下來看了一叢鬼針草', photos:3},
@@ -396,36 +454,60 @@ function currentSolarTerm(m, d){
   return cur;
 }
 // 小字挑句：嚴格依優先順序，由上往下，第一層有句子就用那一層
-//   1. 節氣句（只要「不突兀」：沒有天氣限制、天氣未知，或限制天氣含今天的天氣）
+//   1. 節氣句：節氣日的前一天起連續三天（與 Edge Function 相同）；不突兀才用：沒有天氣限制、天氣未知，或限制天氣含今天的天氣
 //   2. 區域專屬句（地區、月份、天氣都符合）
 //   3. 天氣句
 // 同一層有多句時，依日期固定挑一句（同一天不會變）
-const SOLAR_SHOW_DAYS = 16;   // 節氣句從節氣當天起顯示幾天；16 = 整個節氣期間都顯示，想只在前幾天出現就調小
+// 小字（以及它的天氣依據）只顯示到 SUB_LINE_CUTOFF_MIN；過了之後卡片只留大字與節氣名稱。
+// 例外：颱風／豪雨警特報整天都顯示；測試面板指定了天氣或日期時，不受時間限制
+const SUB_LINE_CUTOFF_MIN = 10*60 + 30;   // 10:30
+const SOLAR_LABEL_DAYS = 16;              // 節氣名稱從節氣當天起顯示幾天（16 = 整個節氣期間）
+const SOLAR_START_BEFORE_DAYS = 1;        // 節氣句從節氣日前幾天開始
+const SOLAR_VALID_DAYS = 3;               // 節氣句連續顯示幾天
+function solarTermInWindow(y, m, d){
+  const today = Math.floor(Date.UTC(y, m-1, d)/86400000);
+  for(const t of SOLAR_TERMS){
+    const start = Math.floor(Date.UTC(y, t[0]-1, t[1])/86400000) - SOLAR_START_BEFORE_DAYS;
+    if(today >= start && today < start + SOLAR_VALID_DAYS) return t;
+  }
+  return null;
+}
 function todayInvitation(){
   const {y,m,d} = invDate();
   const dayNum = Math.floor(Date.UTC(y, m-1, d)/86400000);
-  const w = devOverride.weather || null;
-  if(w==='severe') return {main: SEVERE_LINE, sub: null, ids:['severe']};
+  const wRaw = devOverride.weather || state.weather || null;
+  if(wRaw==='severe') return {main: SEVERE_LINE, sub: null, term: null, ids:['severe']};
   const daily = DAILY_LINES[((dayNum % DAILY_LINES.length)+DAILY_LINES.length) % DAILY_LINES.length];
+
+  // 節氣名稱：節氣句期間顯示該節氣；否則顯示目前所在節氣，到第 SOLAR_LABEL_DAYS 天為止
+  const inWin = solarTermInWindow(y, m, d);
+  let term = null;
+  if(inWin){ term = SOLAR_NAMES[inWin[2]]; }
+  else{
+    const st = currentSolarTerm(m, d);
+    const termYear = (st[0] > m || (st[0]===m && st[1] > d)) ? y-1 : y;
+    const daysIn = Math.floor((Date.UTC(y, m-1, d) - Date.UTC(termYear, st[0]-1, st[1]))/86400000);
+    if(daysIn < SOLAR_LABEL_DAYS) term = SOLAR_NAMES[st[2]];
+  }
+
+  const now = new Date(), nowMin = now.getHours()*60 + now.getMinutes();
+  const showSub = !!(devOverride.weather || devOverride.date) || nowMin < SUB_LINE_CUTOFF_MIN;
+  if(!showSub) return {main: daily[1], sub: null, term, ids:[daily[0], null]};
+
+  const w = wRaw;
   const rnd = seededRand(dayNum + 7919);
   const pickFrom = arr => arr[Math.min(arr.length-1, Math.floor(rnd*arr.length))];
   let sub = null;
-  // 1. 節氣
-  const st = currentSolarTerm(m, d);
-  const termYear = (st[0] > m || (st[0]===m && st[1] > d)) ? y-1 : y;
-  const daysIn = Math.floor((Date.UTC(y, m-1, d) - Date.UTC(termYear, st[0]-1, st[1]))/86400000);
-  if(daysIn < SOLAR_SHOW_DAYS && (!st[4] || !w || st[4].includes(w))) sub = {id:st[2], t:st[3], term:SOLAR_NAMES[st[2]]};
-  // 2. 區域專屬
+  if(inWin && (!inWin[4] || !w || inWin[4].includes(w))) sub = {id:inWin[2], t:inWin[3]};
   if(!sub && state.region){
     const cand = REGION_LINES.filter(r => r.regions.includes(state.region)
       && (!r.months || r.months.includes(m)) && (!r.weathers || !w || r.weathers.includes(w)));
     if(cand.length) sub = pickFrom(cand);
   }
-  // 3. 天氣
   if(!sub && w && WEATHER_LINES[w]){
     const [id,t] = pickFrom(WEATHER_LINES[w]); sub = {id, t};
   }
-  return {main: daily[1], sub: sub ? sub.t : null, term: sub ? (sub.term||null) : null, ids:[daily[0], sub ? sub.id : null]};
+  return {main: daily[1], sub: sub ? (sub.t) : null, term, ids:[daily[0], sub ? sub.id : null]};
 }
 
 // ---- 花圃 SVG 插畫：酢漿草三葉（俯視）。一則紀錄 = 一株三葉；辨識過帶葉脈；寫了文字才開花 ----
@@ -521,7 +603,9 @@ function dayKey(ts){
   return d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
 }
 function currentEntries(){
-  const source = (currentUser && weekEntries.length) ? weekEntries : demoEntries;
+  // 示範資料：沒登入，或登入後從來沒有任何紀錄時才顯示；有第一筆之後就不再出現
+  const showDemo = !currentUser || state.totalEntries === 0;
+  const source = (currentUser && weekEntries.length) ? weekEntries : (showDemo ? demoEntries : []);
   return source.map((e,idx) => 'note' in e
     ? { kind: e.species ? 'id':'plain', species: e.species, text: e.note||'', photos: (e.entry_photos||[]).length||1, urls: e.urls||[], day: dayKey(e.created_at), wd: (new Date(e.created_at).getDay()+6)%7 }
     : { ...e, day: 'demo-' + e.id, wd: idx % 7 }
@@ -580,12 +664,12 @@ function renderDevNav(current){
   const tabs = [ ['onboard1','註冊'], ['home','首頁'], ['gardenNear','花圃'] ];
   devnavEl.innerHTML = tabs.map(([k,label]) =>
     `<button data-jump="${k}" class="${current.startsWith(k.replace(/[0-9]/g,''))?'active':''}">${label}</button>`
-  ).join('') + `<button id="devTest">🧪 測試</button><button id="todToggle" title="開發用:模擬系統時段切換">${state.timeOfDay==='evening'?'🌙 傍晚模式':'🌞 早晨模式'}</button>`;
+  ).join('') + `<button id="devTest">🧪 測試</button><button id="todToggle" title="開發用:切換早晨／傍晚（再按一次回到自動）">${currentTimeOfDay()==='evening'?'🌙 傍晚':'🌞 早晨'}${state.todOverride?'（手動）':'（自動）'}</button>`;
   devnavEl.querySelectorAll('button[data-jump]').forEach(b=>{
     b.onclick = ()=> goTo(b.dataset.jump, {resetStack:true});
   });
   document.getElementById('todToggle').onclick = ()=>{
-    state.timeOfDay = state.timeOfDay==='evening' ? 'morning' : 'evening';
+    state.todOverride = state.todOverride ? null : (currentTimeOfDay()==='evening' ? 'morning' : 'evening');
     goTo('home', {resetStack:true});
   };
   document.getElementById('devTest').onclick = openDevPanel;
@@ -629,11 +713,9 @@ const views = {
     <div class="view">
       <p class="eyebrow">3 / 4</p>
       <h1>還有幾件小事</h1>
-      <p class="small" style="margin-bottom:8px">你大概在哪一帶？（選填）</p>
-      <div class="chip-row" data-group="region" style="margin-bottom:6px">
-        ${REGIONS.map(([k,v])=>`<span class="chip ${state.region===k?'active':''}" data-val="${k}">${v}</span>`).join('')}
-      </div>
-      <p class="small" style="margin:0 0 22px; color:var(--muted-light); font-size:11px">只用來挑選合適你位置氣候的邀請語。</p>
+      <p class="small" style="margin-bottom:8px">你主要在哪個縣市活動？（選填）</p>
+      <div style="margin-bottom:6px">${countySelectHTML()}</div>
+      <p class="small" style="margin:0 0 22px; color:var(--muted-light); font-size:11px">用來挑選符合你所在縣市天氣的邀請語。</p>
       <div class="toggle-row">
         <div><div class="label">出門前的提醒</div><div class="sub">只在你出門前的時段，輕輕遞一句話；週末不打擾</div></div>
         <div class="switch ${state.perms.push?'on':'off'}" data-toggle="push"><div class="knob"></div></div>
@@ -682,15 +764,14 @@ const views = {
 
       <div class="prof-sec">
         <h2>邀請設定</h2>
-        <p class="small" style="margin-bottom:8px">你大概在哪一帶？（選填，再點一次可清除）</p>
-        <div class="chip-row" data-group="region" style="margin-bottom:6px">
-          ${REGIONS.map(([k,v])=>`<span class="chip ${state.region===k?'active':''}" data-val="${k}">${v}</span>`).join('')}
-        </div>
-        <p class="small" style="margin:0 0 18px; color:var(--muted-light); font-size:11px">只用來挑選合適你位置氣候的邀請語。</p>
+        <p class="small" style="margin-bottom:8px">你主要在哪個縣市活動？（選填）</p>
+        <div style="margin-bottom:6px">${countySelectHTML()}</div>
+        <p class="small" style="margin:0 0 18px; color:var(--muted-light); font-size:11px">用來挑選符合你所在縣市天氣的邀請語。</p>
         <div class="toggle-row" style="margin-bottom:0">
           <div><div class="label">出門前的提醒</div><div class="sub">只在你出門前的時段，輕輕遞一句話；週末不打擾</div></div>
           <div class="switch ${state.perms.push?'on':'off'}" data-toggle="push"><div class="knob"></div></div>
         </div>
+        ${pushDeniedHint()}
         ${WEEKEND_FEATURE_READY ? `<div class="toggle-row" style="margin:18px 0 0">
           <div><div class="label">週末活動邀請</div><div class="sub">收到深一點的自然活動邀請</div></div>
           <div class="switch ${state.perms.weekend?'on':'off'}" data-toggle="weekend"><div class="knob"></div></div>
@@ -721,11 +802,11 @@ const views = {
       <button class="btn block" id="signUpBtn">建立帳號</button>
       <button class="btn ghost block" id="signInBtn">我已經有帳號，直接登入</button>
       <div class="spacer"></div>
-      <p class="small" style="text-align:center; cursor:pointer" data-go="home">先不要，晚點再說</p>
+      <p class="small" style="text-align:center; cursor:pointer" id="skipSignup">先不要，晚點再說</p>
     </div>`,
 
   home: () => {
-    const isEve = state.timeOfDay==='evening';
+    const isEve = currentTimeOfDay()==='evening';
     const inv = isEve ? null : todayInvitation();
     return `
     <div class="view" style="${isEve?'background:var(--cream-dusk); margin:-1.5rem -1.25rem; padding:1.5rem 1.25rem;':''}">
@@ -749,6 +830,7 @@ const views = {
       <div class="spacer"></div>
       <div class="week-head"><span>這週的觀察</span><span data-go="gardenNear" style="cursor:pointer">更多...</span></div>
       <div class="week-card">${miniPlantsHTML()}</div>
+      ${currentUser ? '' : '<p class="small" style="margin:10px 0 0; text-align:center; color:var(--muted-light)">還沒建立帳號，紀錄關掉 App 後不會保留，建立帳號才會保存。</p>'}
     </div>`;
   },
 
@@ -869,7 +951,7 @@ function bind(view){
   if(view==='eveningChoice'){
     const finishBtn = screenEl.querySelector('[data-finish-evening]');
     if(finishBtn){
-      finishBtn.onclick = ()=>{ state.timeOfDay='morning'; goTo('home', {resetStack:true}); };
+      finishBtn.onclick = ()=>{ goTo('home', {resetStack:true}); };
     }
   }
   screenEl.querySelectorAll('[data-upload-trigger]').forEach(el=>{
@@ -882,6 +964,14 @@ function bind(view){
   });
   screenEl.querySelectorAll('[data-camera-trigger]').forEach(el=>{
     el.onclick = ()=> document.getElementById('cameraInput').click();
+  });
+  screenEl.querySelectorAll('[data-county-select]').forEach(el=>{
+    el.onchange = ()=>{
+      state.county = el.value || null;
+      state.region = state.county ? REGION_OF_COUNTY[state.county] : null;   // 區域句用的區域由縣市推出
+      state.dirty = true;
+      if(view==='profile') profileAutoSave();
+    };
   });
   screenEl.querySelectorAll('[data-toggle]').forEach(el=>{
     el.onclick = ()=>{
@@ -953,6 +1043,10 @@ function bind(view){
       finally{ btn.textContent = label; btn.disabled = false; }
     };
     screenEl.querySelector('#signUpBtn').onclick = e => run(e.currentTarget, 'up');
+    screenEl.querySelector('#skipSignup').onclick = ()=>{
+      try{ localStorage.setItem('nb_guest','1'); }catch(_){}
+      goTo('home', {resetStack:true});
+    };
     screenEl.querySelector('#signInBtn').onclick = e => run(e.currentTarget, 'in');
   }
   if(view==='home'){
@@ -1018,6 +1112,7 @@ async function loadProfile(){
   state.perms.weekend = WEEKEND_FEATURE_READY ? (data.weekend_interest ?? true) : false;
   state.perms.push = data.push_enabled ?? true;
   state.region = data.region || null;
+  state.county = data.county || null;
 }
 async function saveProfile(){
   if(!currentUser) return {ok:false, reason:'尚未登入'};
@@ -1027,6 +1122,7 @@ async function saveProfile(){
     weekend_interest: state.perms.weekend,
     push_enabled: state.perms.push,
     region: state.region || null,
+    county: state.county || null,
   };
   if(state.routine.leave) row.leave_time = state.routine.leave;
   if(state.routine.off) row.off_time = state.routine.off;
@@ -1071,14 +1167,16 @@ async function enablePush(){
   if(error) return {ok:false, reason:error.message};
   return {ok:true};
 }
-async function sendTestPush(){
-  // 呼叫排程用的同一支函式（模擬模式）：用測試面板選的天氣與日期，挑句邏輯與每天早上的推播完全相同
-  const { data, error } = await sb.functions.invoke('send-morning-push', {body:{simulate:true, weather: devOverride.weather, date: devOverride.date}});
+async function sendTestPush(refresh=false){
+  // 呼叫排程用的同一支函式（模擬模式）：用測試面板選的天氣與日期；沒指定天氣就用氣象署快取（縣市取自 profiles.county）
+  const { data, error } = await sb.functions.invoke('send-morning-push', {body:{weather: devOverride.weather, date: devOverride.date, refresh}});
   if(error) return {ok:false, reason:error.message};
-  return data && data.sent > 0 ? {ok:true, sent:data.sent, text:data.text, lineId:data.lineId} : {ok:false, reason:(data && data.message) || '沒有可用的推播訂閱'};
+  return data && data.sent > 0
+    ? {ok:true, sent:data.sent, text:data.text, lineId:data.lineId, weather:data.weather, weatherSource:data.weatherSource, weatherRefresh:data.weatherRefresh}
+    : {ok:false, reason:(data && data.message) || '沒有可用的推播訂閱'};
 }
 // 存設定 →（有開提醒）訂閱推播 →（測試期）送一則測試推播。回傳每一步的結果文字，方便測試時看
-async function saveSettingsFlow(){
+async function saveSettingsFlow(refresh=false){
   const log = [];
   const s = await saveProfile();
   log.push(s.ok ? '✓ 設定已存到 profiles' : '✗ 存設定失敗：' + s.reason);
@@ -1087,13 +1185,20 @@ async function saveSettingsFlow(){
     let p; try{ p = await enablePush(); }catch(e){ p = {ok:false, reason:e.message}; }
     log.push(p.ok ? '✓ 推播訂閱完成' : '✗ 推播訂閱：' + p.reason);
     if(p.ok && TEST_PUSH_AFTER_SAVE){
-      let t; try{ t = await sendTestPush(); }catch(e){ t = {ok:false, reason:e.message}; }
+      let t; try{ t = await sendTestPush(refresh); }catch(e){ t = {ok:false, reason:e.message}; }
       log.push(t.ok ? '✓ 測試推播已送出（' + t.sent + ' 台裝置）：' + t.text : '✗ 測試推播：' + t.reason);
       if(t.ok){
         const inv = todayInvitation();
         const local = inv.ids[1];
         const inv2 = invDate();
-        log.push('條件：' + inv2.y + '-' + inv2.m + '-' + inv2.d + '、天氣=' + (devOverride.weather ? WEATHER_LABELS[devOverride.weather] : '未指定') + '、地區=' + (state.region || '未選'));
+        log.push('條件：' + inv2.y + '-' + inv2.m + '-' + inv2.d + '、縣市=' + (state.county || '未選') + '、天氣=' + (devOverride.weather ? WEATHER_LABELS[devOverride.weather] + '（手動）' : '自動（氣象署）'));
+        const srcLabel = {manual:'手動指定', cwa:'氣象署快取', none:'沒有資料（縣市未選或快取過期）'}[t.weatherSource] || t.weatherSource;
+        log.push('天氣來源：' + srcLabel + '｜型態：' + (t.weather ? (WEATHER_LABELS[t.weather] || t.weather) : '未知'));
+        if(t.weatherRefresh){
+          const r = t.weatherRefresh;
+          log.push(r.ok ? '✓ 已重抓氣象署：' + r.counties + ' 縣市、觀測 ' + r.obsStations + ' 站、雨量 ' + r.rainStations + ' 站' + (r.severeNote ? '（警特報失敗：' + r.severeNote + '）' : '')
+                        : '✗ 重抓氣象署失敗：' + r.message);
+        }
         log.push('句子 ID：伺服器 ' + t.lineId + (local ? '｜網頁預期 ' + local : '') + (local && local !== t.lineId ? '（兩邊不同）' : ''));
       }
     }
@@ -1113,6 +1218,7 @@ function profileAutoSave(askPromise){
     if(askPromise) await askPromise;
     const r = await saveProfile();
     if(r.ok && state.perms.push){ try{ await enablePush(); }catch(e){ console.warn('推播訂閱失敗', e); } }
+    if(r.ok) await loadWeather();
     const h = hint();
     if(h){ h.style.opacity = 1; h.textContent = r.ok ? '已更新' : '沒有存成功，請稍後再試';
       setTimeout(()=>{ const h2 = hint(); if(h2) h2.style.opacity = 0; }, 1800); }
@@ -1161,22 +1267,20 @@ async function finishOnboarding(){
   if(DEV) alert(log.join('\n'));
 }
 
-// ---- 開發測試面板（只在 DEV 顯示）----
 function openDevPanel(){
-  const optW = ['<option value="">自動（目前沒有天氣資料）</option>'].concat(
+  const optW = ['<option value="">自動（氣象署）</option>'].concat(
     Object.entries(WEATHER_LABELS).map(([k,v])=>`<option value="${k}" ${devOverride.weather===k?'selected':''}>${v}</option>`)).join('');
-  const optR = ['<option value="">不選</option>'].concat(
-    REGIONS.map(([k,v])=>`<option value="${k}" ${state.region===k?'selected':''}>${v}</option>`)).join('');
   overlayEl.innerHTML = `<div style="background:var(--paper); border-radius:18px; padding:18px; overflow:auto; font-size:13px; color:var(--ink)">
     <div style="display:flex; justify-content:space-between; margin-bottom:12px"><b>測試面板</b><span id="devClose" style="cursor:pointer; font-size:20px; line-height:1">×</span></div>
-    <p class="small" style="margin:0 0 4px">天氣（手動指定）</p>
+    <p class="small" style="margin:0 0 4px">天氣（自動 = 氣象署快取；也可手動指定）</p>
     <select id="dvWeather" style="width:100%; padding:8px; margin-bottom:10px">${optW}</select>
-    <p class="small" style="margin:0 0 4px">地區（會存進 profiles）</p>
-    <select id="dvRegion" style="width:100%; padding:8px; margin-bottom:10px">${optR}</select>
+    <p class="small" style="margin:0 0 4px">縣市（會存進 profiles）</p>
+    <div style="margin-bottom:10px">${countySelectHTML().replace('data-county-select','id="dvCounty"')}</div>
     <p class="small" style="margin:0 0 4px">日期（測節氣用，留空 = 今天）</p>
     <input id="dvDate" type="date" value="${devOverride.date||''}" style="width:100%; padding:8px; margin-bottom:12px">
     <button class="btn block" id="dvApply">套用並回首頁</button>
     <button class="btn ghost block" id="dvSave">存設定並送測試推播</button>
+    <button class="btn ghost block" id="dvRefresh">重抓氣象署天氣並送測試推播</button>
     <p class="small" id="dvMsg" style="white-space:pre-line; margin:6px 0 0"></p>
   </div>`;
   overlayEl.style.display = 'flex';
@@ -1186,18 +1290,21 @@ function openDevPanel(){
   const readInputs = ()=>{
     devOverride.weather = $$('#dvWeather').value || null;
     devOverride.date = $$('#dvDate').value || null;
-    const r = $$('#dvRegion').value || null;
-    if(r !== state.region){ state.region = r; state.dirty = true; }
+    const c = $$('#dvCounty').value || null;
+    if(c !== state.county){ state.county = c; state.region = c ? REGION_OF_COUNTY[c] : null; state.dirty = true; }
   };
-  $$('#dvApply').onclick = ()=>{ readInputs(); closeRecap(); goTo('home', {resetStack:true}); };
-  $$('#dvSave').onclick = async ()=>{
+  $$('#dvApply').onclick = async ()=>{ readInputs(); await loadWeather(); closeRecap(); goTo('home', {resetStack:true}); };
+  const run = refresh => async ()=>{
     readInputs();
     // 通知權限必須在點擊當下就要求（iOS 會擋掉非手勢觸發的詢問）
     if('Notification' in window && Notification.permission === 'default'){ try{ await Notification.requestPermission(); }catch(_){} }
     $$('#dvMsg').textContent = '處理中...';
-    const log = await saveSettingsFlow();
+    const log = await saveSettingsFlow(refresh);
+    await loadWeather();
     $$('#dvMsg').textContent = log.join('\n');
   };
+  $$('#dvSave').onclick = run(false);
+  $$('#dvRefresh').onclick = run(true);
 }
 
 // ---- 週回顧：Overlay（疊在目前畫面上，不切換頁面）----
@@ -1311,23 +1418,41 @@ if('serviceWorker' in navigator && !['localhost','127.0.0.1'].includes(location.
   (async ()=>{
   const { data } = await sb.auth.getSession();
   currentUser = data.session?.user ?? null;
-  if(currentUser){ await loadWeekEntries(); await loadProfile(); }
+  if(currentUser){ await loadWeekEntries(); await loadProfile(); await loadWeather(); touchLastOpened(); }
 
-  currentView = currentUser ? 'home' : 'onboard1';
+  currentView = (currentUser || isGuest()) ? 'home' : 'onboard1';
   render(currentView);
 
   sb.auth.onAuthStateChange(async (event, session)=>{
     currentUser = session?.user ?? null;
     if(event === 'SIGNED_IN' && currentUser){
-      await loadWeekEntries(); await loadProfile();
+      await loadWeekEntries(); await loadProfile(); await loadWeather(); touchLastOpened();
+      try{ localStorage.removeItem('nb_guest'); }catch(_){}
       if(currentView.startsWith('onboard')){ goTo('home', {resetStack:true}); }
     }
     if(event === 'PASSWORD_RECOVERY'){ openNewPassword(); }
     if(event === 'SIGNED_OUT'){
-      weekEntries = []; state.profile = null; state.dirty = false; state.region = null;
+      weekEntries = []; state.profile = null; state.dirty = false; state.region = null; state.county = null;
+      state.weather = null; state.totalEntries = null;
       state.routine = {leave:null, off:null, age:null};
       state.perms = {location:false, weekend:WEEKEND_FEATURE_READY, push:true};
+      try{ localStorage.removeItem('nb_guest'); }catch(_){}
       goTo('onboard1', {resetStack:true});
+    }
+  });
+
+  // 從背景回到前景：更新開啟時間與天氣；若早晨／傍晚或天氣句變了，就重畫首頁
+  let lastSig = null;
+  const sig = ()=> currentTimeOfDay() + '|' + state.weather + '|' + (new Date().getHours()*60 + new Date().getMinutes() < SUB_LINE_CUTOFF_MIN);
+  lastSig = sig();
+  document.addEventListener('visibilitychange', async ()=>{
+    if(document.visibilityState !== 'visible') return;
+    touchLastOpened();
+    await loadWeather();
+    const s = sig();
+    if(s !== lastSig){
+      lastSig = s;
+      if(currentView === 'home' && overlayEl.style.display !== 'flex') render('home');
     }
   });
 })();
